@@ -1,0 +1,181 @@
+/* ================= styles.css (MERGED: EMAIL UI + SIDEBAR UI) ================= */
+
+/* --- 1. ОБЕРТКА (WRAPPER) --- */
+.dat-hover-wrapper {
+  position: relative !important;
+  display: block; 
+  width: 100%;
+  overflow: visible !important;
+  border-radius: 4px;
+  transition: background-color 0.1s ease-in-out;
+  padding: 2px 4px; 
+  margin: -2px -4px;
+}
+
+/* === GLOW EFFECT === */
+body:not(.dat-mode-always-visible) .dat-hover-wrapper:hover {
+  background-color: #e8f0fe !important; 
+  z-index: 10;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.1);
+}
+
+/* --- 2. КОНТЕЙНЕР КНОПОК --- */
+.dat-action-container {
+  position: absolute;
+  top: 50%;
+  right: 0; 
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  z-index: 999;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.1s ease, visibility 0.1s;
+  background: linear-gradient(to right, transparent 0%, #e8f0fe 30%, #e8f0fe 100%);
+  padding-left: 20px;
+  padding-right: 4px; 
+  height: 100%; 
+  border-radius: 0 4px 4px 0;
+}
+
+.selected-row .dat-action-container,
+.table-row-detail .dat-action-container {
+    background: linear-gradient(to right, transparent 0%, #e8f0fe 30%, #e8f0fe 100%);
+}
+
+/* --- 3. ЛОГИКА HOVER --- */
+body:not(.dat-mode-always-visible) .cell-company:hover .dat-action-container, 
+body:not(.dat-mode-always-visible) .dat-hover-wrapper:hover .dat-action-container,
+.dat-action-container:hover {
+    opacity: 1;
+    visibility: visible;
+}
+
+/* --- 4. РЕЖИМ "ALWAYS SHOW" --- */
+body.dat-mode-always-visible .dat-action-container {
+    opacity: 1 !important;
+    visibility: visible !important;
+    background: linear-gradient(to right, transparent 0%, rgba(255,255,255,0.8) 40%, rgba(255,255,255,1) 100%);
+}
+
+/* --- 5. CONTACT INFORMATION --- */
+.contacts__email.dat-hover-wrapper {
+    display: flex !important;
+    align-items: center;
+    justify-content: flex-start;
+    width: auto !important;
+    gap: 10px;
+    margin: 0; 
+    padding: 0;
+}
+.contacts__email.dat-hover-wrapper:hover {
+    background-color: transparent !important;
+    box-shadow: none;
+}
+.contacts__email.dat-hover-wrapper .dat-action-container {
+    position: static !important;
+    transform: none !important;
+    margin-left: 5px;
+    background: none; 
+    padding: 0;
+    opacity: 1 !important;
+    visibility: visible !important;
+}
+
+/* --- 6. ЦВЕТА СТАТУСОВ --- */
+.cell-company,      
+.contacts__email {  
+    transition: background-color 0.2s ease;
+    border-radius: 4px;
+}
+.cell-company.dat-sent-success, .contacts__email.dat-sent-success {
+    background-color: rgba(24, 128, 56, 0.15) !important; 
+}
+.cell-company.dat-sent-error, .contacts__email.dat-sent-error {
+    background-color: rgba(217, 48, 37, 0.15) !important; 
+}
+.cell-company.dat-blocked-state a, 
+.contacts__email.dat-blocked-state a {
+    text-decoration: line-through;
+    color: #5f6368;
+}
+
+/* --- 7. ДИЗАЙН КНОПОК --- */
+.dat-btn {
+  border: none; cursor: pointer; 
+  height: 24px; width: 24px;
+  display: flex; align-items: center; justify-content: center;
+  transition: transform 0.1s;
+  border-radius: 4px; 
+  background: transparent;
+  padding: 2px;
+}
+.dat-btn svg { width: 16px; height: 16px; display: block; }
+.dat-btn-send { color: #1a73e8; }
+.dat-btn-send:hover { background: rgba(26, 115, 232, 0.1); transform: scale(1.1); }
+.dat-btn-send.dat-btn-warning { color: #f9ab00; }
+.dat-btn-send.dat-btn-warning:hover { background: rgba(249, 171, 0, 0.1); }
+.dat-btn-block { color: #5f6368; }
+.dat-btn-block:hover { color: #d93025; background: rgba(217, 48, 37, 0.1); transform: scale(1.1); }
+.dat-btn-unblock { color: #5f6368; width: auto; font-size: 10px; padding: 0 4px; }
+.dat-btn-unblock:hover { color: #202124; background: rgba(0,0,0,0.05); }
+.dat-btn-success { color: #188038 !important; pointer-events: none; }
+.dat-btn-error { color: #d93025 !important; }
+
+/* ========================================================================== */
+/* ==================== SIDEBAR CLOSER & COLUMNS LOGIC ====================== */
+/* ========================================================================== */
+
+/* Эти стили применяются ТОЛЬКО если в Popup включен "Sidebar & Columns" */
+
+/* 1. Кнопка меню (Toggle Button) */
+#dat-toggle-btn {
+    display: none; /* Скрыта по умолчанию, пока не включен режим */
+}
+
+body.dat-sidebar-enabled #dat-toggle-btn {
+    position: fixed;
+    top: 90px; 
+    left: 5px;
+    width: 36px; height: 36px;
+    background-color: #1a202c; 
+    border: 1px solid #4a5568;
+    border-radius: 8px;
+    cursor: pointer;
+    z-index: 99999;
+    display: flex; align-items: center; justify-content: center;
+    color: #fff;
+    box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+    transition: all 0.3s ease;
+}
+body.dat-sidebar-enabled #dat-toggle-btn:hover { background-color: #2d3748; transform: scale(1.05); }
+body.dat-sidebar-enabled #dat-toggle-btn svg { width: 22px; height: 22px; display: block; }
+
+/* Сдвиг кнопки при открытом меню */
+body.dat-sidebar-enabled #dat-toggle-btn.is-open {
+    left: 222px; /* 212px ширина меню + 10px отступ */
+    background-color: #2d3748;
+}
+
+/* 2. УДАЛЕНИЕ КОЛОНКИ BOOK (Только если включен режим) */
+body.dat-sidebar-enabled #booknow-table-automation,
+body.dat-sidebar-enabled .cell-booknow, 
+body.dat-sidebar-enabled .btn-booknow,
+body.dat-sidebar-enabled dat-booknow,
+body.dat-sidebar-enabled .header-booknow,
+body.dat-sidebar-enabled th.cell-booknow {
+    display: none !important;
+}
+
+/* 3. РАСШИРЕНИЕ КОЛОНКИ COMPANY (Только если включен режим) */
+body.dat-sidebar-enabled .cell-company {
+    min-width: 400px !important;
+    flex-basis: 400px !important; 
+    width: auto !important;       
+}
+
+body.dat-sidebar-enabled .cell-company dat-company {
+    width: 100% !important;
+}

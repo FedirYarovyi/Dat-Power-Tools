@@ -1,0 +1,67 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>DAT Power Tools</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <h3><span>DAT</span> &nbsp;Power Tools</h3>
+    <button id="connectBtn" class="btn-connect">Connect Gmail</button>
+    
+    <div class="card">
+        <div class="toggle-row">
+            <div><span>Sidebar & Columns</span><span class="toggle-desc">Hide sidebar, fix columns</span></div>
+            <label class="switch"><input type="checkbox" id="sidebarCloserEnabled"><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row">
+            <div><span>Always Show Buttons</span><span class="toggle-desc">Fix buttons next to email</span></div>
+            <label class="switch"><input type="checkbox" id="staticButtons"><span class="slider"></span></label>
+        </div>
+    </div>
+
+    <div class="card">
+      <div class="toggle-row">
+        <div><span>Enable Auto-Send</span><span class="toggle-desc">Automatically emails brokers</span></div>
+        <label class="switch"><input type="checkbox" id="autoSendEnabled"><span class="slider"></span></label>
+      </div>
+      <div class="toggle-row">
+        <div><span>Block AI Emails</span><span class="toggle-desc">Skip .ai domains</span></div>
+        <label class="switch"><input type="checkbox" id="blockAiEmails"><span class="slider"></span></label>
+      </div>
+      <div class="grid">
+        <div><label>Limit</label><input id="autoSendLimit" type="number" min="1"></div>
+        <div><label>Delay (sec)</label><input id="autoSendDelaySec" type="number" min="1"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <label>Template</label>
+      <input id="tmplSubject" placeholder="Subject...">
+      <div class="var-chips">
+        <span class="chip">{{origin}}</span><span class="chip">{{destination}}</span>
+        <span class="chip">{{pickupDate}}</span><span class="chip">{{trailer}}</span>
+        <span class="chip">{{referenceId}}</span>
+      </div>
+      <textarea id="tmplBody" placeholder="Body..."></textarea>
+    </div>
+
+    <div class="card">
+      <label>Blacklist</label>
+      <div style="display:flex; gap:8px; margin-bottom:8px">
+        <input id="newBlockEmail" placeholder="email@example.com">
+        <button id="addBlockBtn" class="btn-add">Add</button>
+      </div>
+      <div id="blockedListContainer" class="block-list"></div>
+    </div>
+
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px;">
+        <div id="statusMsg" style="font-size: 11px; color: #8ab4f8; opacity: 0; transition: opacity 0.3s;">
+            All changes saved
+        </div>
+        <button id="sendTestBtn" class="btn-secondary" style="flex: 0 0 80px;">Test Email</button>
+    </div>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

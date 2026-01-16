@@ -1,0 +1,199 @@
+/* src/popup.css */
+
+:root {
+  --bg: #121212;
+  --card-bg: #1e1e1e;
+  --primary: #8ab4f8;
+  --danger: #f28b82;
+  --text: #e8eaed;
+  --text-muted: #9aa0a6;
+  --border: #3c4043;
+  --input-bg: #2d2f31;
+  --radius: 8px;
+}
+
+body {
+  font-family: sans-serif;
+  width: 380px;
+  margin: 0;
+  padding: 16px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+}
+
+/* Скроллбар */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #444; border-radius: 3px; }
+
+h3 {
+  margin: 0 0 16px 0;
+  font-size: 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+h3 span { color: var(--primary); }
+
+.card {
+  background: var(--card-bg);
+  border-radius: var(--radius);
+  padding: 16px;
+  margin-bottom: 12px;
+  border: 1px solid var(--border);
+}
+
+label {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  margin-bottom: 6px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+input, textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px;
+  background-color: var(--input-bg) !important;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text) !important;
+  font-family: inherit;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+
+input:focus, textarea:focus {
+  outline: none;
+  border-color: var(--primary);
+}
+
+textarea {
+  resize: vertical;
+  min-height: 85px;
+}
+
+/* Переключатели */
+.toggle-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.toggle-desc {
+  font-size: 11px;
+  color: var(--text-muted);
+  display: block;
+}
+
+.switch {
+  position: relative;
+  display: inline-block;
+  width: 36px;
+  height: 20px;
+}
+
+.switch input { opacity: 0; width: 0; height: 0; }
+
+.slider {
+  position: absolute;
+  cursor: pointer;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background-color: #5f6368;
+  transition: .3s;
+  border-radius: 34px;
+}
+
+.slider:before {
+  position: absolute;
+  content: "";
+  height: 14px;
+  width: 14px;
+  left: 3px;
+  bottom: 3px;
+  background-color: white;
+  transition: .3s;
+  border-radius: 50%;
+}
+
+input:checked + .slider { background-color: var(--primary); }
+input:checked + .slider:before { transform: translateX(16px); }
+
+/* Сетка и чипсы */
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+.var-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.chip {
+  background: #3c4043;
+  color: var(--primary);
+  padding: 3px 8px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-family: monospace;
+  cursor: default;
+}
+
+/* Блок-лист */
+.block-list {
+  max-height: 100px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--input-bg);
+}
+
+.block-item {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.del-btn {
+  background: none;
+  border: none;
+  color: #888;
+  cursor: pointer;
+}
+.del-btn:hover { color: var(--danger); }
+
+/* Кнопки */
+.btn-group { display: flex; gap: 12px; margin-top: 20px; }
+
+button {
+  flex: 1;
+  padding: 10px;
+  border: none;
+  border-radius: 6px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-connect {
+  width: 100%;
+  background: #2b2c2f;
+  color: #fff;
+  margin-bottom: 16px;
+  border: 1px solid var(--border);
+}
+
+.btn-primary { background: var(--primary); color: #202124; }
+.btn-secondary { background: transparent; border: 1px solid var(--border); color: var(--text); }
+.btn-add {
+  background: var(--primary);
+  color: #202124;
+  flex: 0 0 auto;
+  width: 60px;
+  height: 38px;
+}
