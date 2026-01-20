@@ -137,6 +137,13 @@ body.dat-mode-always-visible .row-container.selected-row .dat-action-container {
 .dat-btn-success { color: #188038 !important; pointer-events: none; }
 .dat-btn-error { color: #d93025 !important; }
 
+/* --- 8. DRAGGABLE TABS --- */
+.dat-dragging {
+    opacity: 0.5;
+    background: #4a5568;
+    border: 1px dashed #fff;
+}
+
 /* ========================================================================== */
 /* ==================== SIDEBAR CLOSER & COLUMNS LOGIC ====================== */
 /* ========================================================================== */

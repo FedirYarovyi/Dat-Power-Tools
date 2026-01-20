@@ -9,11 +9,13 @@ const DEFAULTS = {
   autoSendDelaySec: 3,
   blockedEmails: [],
   buttonsEnabled: true,
+  dragTabsEnabled: true,
 };
 
 const elements = {
     // UI
-    sidebarCloserEnabled: document.getElementById('sidebarCloserEnabled'),    
+    sidebarCloserEnabled: document.getElementById('sidebarCloserEnabled'),
+    dragTabsEnabled: document.getElementById('dragTabsEnabled'),
     // Auto-Send
     autoSendEnabled: document.getElementById('autoSendEnabled'),
     autoSendLimit: document.getElementById('autoSendLimit'),
@@ -57,6 +59,7 @@ function initializeTabs() {
 async function saveSettings() {
   const settingsToSave = {
     sidebarCloserEnabled: elements.sidebarCloserEnabled.checked,
+    dragTabsEnabled: elements.dragTabsEnabled.checked,
     staticButtons: elements.staticButtons.checked,
     autoSendEnabled: elements.autoSendEnabled.checked,
     autoSendLimit: parseInt(elements.autoSendLimit.value, 10) || DEFAULTS.autoSendLimit,
@@ -74,6 +77,7 @@ async function saveSettings() {
 function loadSettings() {
   chrome.storage.local.get(DEFAULTS, (items) => {
     elements.sidebarCloserEnabled.checked = items.sidebarCloserEnabled;
+    elements.dragTabsEnabled.checked = items.dragTabsEnabled;
     elements.staticButtons.checked = items.staticButtons;
     elements.autoSendEnabled.checked = items.autoSendEnabled;
     elements.autoSendLimit.value = items.autoSendLimit;
@@ -171,8 +175,8 @@ document.addEventListener('DOMContentLoaded', () => {
     elements.tmplSubject.addEventListener('input', saveSettings);
     elements.tmplBody.addEventListener('input', saveSettings);
 
-    // Master switch requires a reload
-    elements.buttonsEnabled.addEventListener('change', () => {
+    // Switches that require a reload
+    [elements.buttonsEnabled, elements.dragTabsEnabled].forEach(el => el.addEventListener('change', () => {
         saveSettings().then(() => {
             chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
                 if (tabs[0]?.url?.includes('one.dat.com')) {
@@ -180,7 +184,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             });
         });
-    });
+    }));
 
     // --- Blocklist listeners ---
     elements.addBlockedEmail.addEventListener('click', addBlockedEmail);
