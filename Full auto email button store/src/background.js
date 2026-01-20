@@ -1,7 +1,7 @@
 // ====================== background.js (UNIVERSAL AUTH + SIGNATURES) ======================
 
 // Константы
-const GOOGLE_CLIENT_ID_WEB = '1056426121160-gs0ogioj5h3r0mjtj1l0h9gcp58v996s.apps.googleusercontent.com';
+const GOOGLE_CLIENT_ID_WEB = '1056426121160-egr0hmqt43ep61f9oiikjivb2hih73el.apps.googleusercontent.com';
 const AUTH_SCOPES = [
   'https://www.googleapis.com/auth/gmail.send',
   'https://www.googleapis.com/auth/gmail.readonly',
@@ -125,15 +125,57 @@ async function fetchJsonOrAuthEmpty(url) {
 
 // ==================== SIGNATURE & EMAIL LOGIC ====================
 
+const SIGNATURE_CACHE_KEY = 'gmailSignatureCache';
+const SIGNATURE_CACHE_TTL_MS = 3600 * 1000; // 1 час
+
+/**
+ * Получает подпись и адрес отправителя, используя кэш.
+ * @returns {Promise<{fromAddr: string, signatureHtml: string}>}
+ */
 async function getGmailProfileAndSignature() {
+  // 1. Пытаемся получить данные из кэша
+  const cache = await chrome.storage.local.get(SIGNATURE_CACHE_KEY);
+  const cachedItem = cache[SIGNATURE_CACHE_KEY];
+
+  if (cachedItem && (Date.now() - cachedItem.timestamp < SIGNATURE_CACHE_TTL_MS)) {
+    console.log('DAT Ext: Используем подпись из кэша.');
+    return cachedItem.data;
+  }
+
+  // 2. Если в кэше нет данных или они устарели, запрашиваем новые
+  console.log('DAT Ext: Запрашиваем новую подпись из API.');
+  const freshData = await _fetchGmailProfileAndSignature();
+
+  // 3. Не кэшируем результат, если была ошибка авторизации
+  if (freshData.__auth_error) {
+    console.warn('DAT Ext: Не кэшируем подпись из-за ошибки авторизации.');
+    await chrome.storage.local.remove(SIGNATURE_CACHE_KEY); // Очищаем старый кэш
+    return { fromAddr: freshData.fromAddr, signatureHtml: freshData.signatureHtml };
+  }
+
+  // 4. Сохраняем свежие данные в кэш
+  const { __auth_error, ...dataToCache } = freshData;
+  await chrome.storage.local.set({
+    [SIGNATURE_CACHE_KEY]: {
+      data: dataToCache,
+      timestamp: Date.now()
+    }
+  });
+
+  return dataToCache;
+}
+
+async function _fetchGmailProfileAndSignature() {
   try {
     // Получаем профиль и настройки отправки (SendAs)
-    const profile = await fetchJsonOrAuthEmpty('https://www.googleapis.com/gmail/v1/users/me/profile');
-    const sendAs = await fetchJsonOrAuthEmpty('https://www.googleapis.com/gmail/v1/users/me/settings/sendAs');
+    const [profile, sendAs] = await Promise.all([
+      fetchJsonOrAuthEmpty('https://www.googleapis.com/gmail/v1/users/me/profile'),
+      fetchJsonOrAuthEmpty('https://www.googleapis.com/gmail/v1/users/me/settings/sendAs')
+    ]);
 
     if (profile.__auth_error || sendAs.__auth_error) {
       console.warn('DAT Ext: Auth error fetching signature.');
-      return { fromAddr: 'me', signatureHtml: '' };
+      return { fromAddr: 'me', signatureHtml: '', __auth_error: true };
     }
 
     let fromAddr = profile?.emailAddress || 'me';
@@ -156,7 +198,7 @@ async function getGmailProfileAndSignature() {
 
   } catch (e) {
     console.error('DAT Ext: Error getting signature', e);
-    return { fromAddr: 'me', signatureHtml: '' };
+    return { fromAddr: 'me', signatureHtml: '', __auth_error: true };
   }
 }
 
@@ -209,18 +251,25 @@ function buildMimeMessage({ from, to, subject, bodyHtml }) {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'AUTH_CONNECT') {
-    getAccessToken(true)
-      .then(() => getGmailProfileAndSignature()) // Сразу прогреваем кэш подписи
-      .then(() => sendResponse({ ok: true }))
-      .catch(err => sendResponse({ ok: false, error: err.message }));
+    const isInteractive = msg.interactive !== false; // Default to true if not specified
+    (async () => {
+        try {
+            await getAccessToken(isInteractive);
+            if (isInteractive) {
+                await getGmailProfileAndSignature(); // Pre-warm cache on interactive connect
+            }
+            sendResponse({ ok: true });
+        } catch (err) {
+            sendResponse({ ok: false, error: err.message });
+        }
+    })();
     return true;
   }
 
   if (msg.type === 'GMAIL_SEND') {
     (async () => {
       try {
-        // 1. Получаем подпись (свежую или из кэша браузера, если бы мы его использовали)
-        // В этой версии мы запрашиваем свежую, это надежнее и быстро для API Google
+        // 1. Получаем подпись (из кэша или свежую)
         const { fromAddr, signatureHtml } = await getGmailProfileAndSignature();
 
         // 2. Формируем тело письма

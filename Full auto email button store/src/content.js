@@ -15,7 +15,8 @@ const DEFAULTS = {
   sidebarCloserEnabled: false, // New feature default
   autoSendLimit: 3,
   autoSendDelaySec: 3,
-  blockedEmails: []
+  blockedEmails: [],
+  buttonsEnabled: true,
 };
 
 // SVG ICONS
@@ -30,26 +31,23 @@ const ICONS = {
 };
 
 let CONFIG = { ...DEFAULTS };
-let autoSentCount = 0;
-let sentCache = {};          
-let emailThrottleCache = {}; 
-const activeProcessingKeys = new Set();
-const SENT_TTL = 12 * 3600 * 1000;    
-const THROTTLE_MS = 3600 * 1000; 
 
 // ---- 2. INIT ----
 (async function init() {
   const st = await chrome.storage.local.get(null);
   Object.assign(CONFIG, DEFAULTS, st);
+
+  // If the entire extension is disabled, do nothing.
+  if (!CONFIG.buttonsEnabled) {
+    console.log('DAT Power Tools: Main switch is OFF.');
+    return;
+  }
+
   if (!Array.isArray(CONFIG.blockedEmails)) CONFIG.blockedEmails = [];
-  autoSentCount = st.datAutoSentCount || 0;
   
   updateGlobalStyle();
   SidebarManager.init(); // Init Sidebar Logic
-  
-  sentCache = st.datoneSentCache || {};
-  emailThrottleCache = st.datEmailThrottleCache || {};
-  updateCounterHUD();
+  AutoSendManager.init(st); // Init Auto-Send Logic
   
   scanFullPage();
   startSmartObserver();
@@ -57,20 +55,19 @@ const THROTTLE_MS = 3600 * 1000;
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
+
+  // Handle the master switch separately. A reload is the cleanest way.
+  if (changes.buttonsEnabled) {
+    window.location.reload();
+    return;
+  }
+
   for (const k of Object.keys(DEFAULTS)) { if (changes[k]) CONFIG[k] = changes[k].newValue; }
+  if (!CONFIG.buttonsEnabled) return; // Don't process other changes if disabled.
   
   if (changes.staticButtons) updateGlobalStyle();
   if (changes.sidebarCloserEnabled) SidebarManager.update(); // Update sidebar on toggle
-  
-  if (changes.datAutoSentCount) { autoSentCount = changes.datAutoSentCount.newValue || 0; updateCounterHUD(); }
-
-  if (changes.autoSendEnabled && changes.autoSendEnabled.newValue === true) {
-      updateCounterHUD();
-      document.querySelectorAll('.row-container').forEach(processAutoSend);
-  }
-  if (changes.autoSendEnabled && changes.autoSendEnabled.newValue === false) {
-      updateCounterHUD();
-  }
+  AutoSendManager.handleStorageChange(changes);
 });
 
 function updateGlobalStyle() {
@@ -185,6 +182,134 @@ const SidebarManager = {
 
 
 // =========================================================================
+// ========================== AUTO-SEND MANAGER ============================
+// =========================================================================
+const AutoSendManager = {
+    sentCount: 0,
+    sentCache: {},
+    emailThrottleCache: {},
+    activeProcessingKeys: new Set(),
+    SENT_TTL: 12 * 3600 * 1000,
+    THROTTLE_MS: 3600 * 1000,
+
+    init(storageData) {
+        this.sentCount = storageData.datAutoSentCount || 0;
+        this.sentCache = storageData.datoneSentCache || {};
+        this.emailThrottleCache = storageData.datEmailThrottleCache || {};
+        this._updateCounterHUD();
+    },
+
+    handleStorageChange(changes) {
+        if (changes.datAutoSentCount) {
+            this.sentCount = changes.datAutoSentCount.newValue || 0;
+            this._updateCounterHUD();
+        }
+        if (changes.autoSendEnabled) {
+            this._updateCounterHUD();
+            if (changes.autoSendEnabled.newValue === true) {
+                document.querySelectorAll('.row-container').forEach(row => this.processRow(row));
+            }
+        }
+    },
+
+    async processRow(row) {
+        if (!CONFIG.autoSendEnabled) return;
+
+        if (!row || row.dataset.datAutoSent === '1') return;
+        row.dataset.datAutoSent = '1';
+
+        if (this.sentCount >= (parseInt(CONFIG.autoSendLimit) || 3)) { this._updateCounterHUD(); return; }
+
+        const data = parseRowData(row);
+        if (!data.email) return;
+
+        if (isLandstar(data)) return;
+        if (isAiEmail(data.email)) return;
+        if (isUserBlocked(data.email)) return;
+
+        const emailLower = data.email.toLowerCase();
+        const uniqueLoadKey = [emailLower, data.origin, data.destination, data.pickupDate].join('|').toLowerCase();
+
+        if (this.activeProcessingKeys.has(uniqueLoadKey)) return;
+
+        const lastSentTime = this.emailThrottleCache[emailLower] || 0;
+        if (Date.now() - lastSentTime < this.THROTTLE_MS) return;
+        if (this.sentCache[uniqueLoadKey] && (Date.now() - this.sentCache[uniqueLoadKey] < this.SENT_TTL)) return;
+
+        this.activeProcessingKeys.add(uniqueLoadKey);
+
+        const target = row;
+
+        try {
+            const payload = { ...data, today: new Date().toISOString().slice(0, 10) };
+            const subject = render(CONFIG.tmplSubject, payload);
+            const body = render(CONFIG.tmplBody, payload);
+            const html = `<p>${body.replace(/\n/g, '<br/>')}</p>`;
+
+            const resp = await chrome.runtime.sendMessage({ type: 'GMAIL_SEND', to: data.email, subject, text: body, html });
+            if (!resp || !resp.ok) throw new Error(resp?.error || 'Auth Error');
+
+            showToast(`Auto-sent: ${data.email}`, true);
+            this.sentCount++;
+            chrome.storage.local.set({ datAutoSentCount: this.sentCount });
+
+            this.sentCache[uniqueLoadKey] = Date.now();
+            this.emailThrottleCache[emailLower] = Date.now();
+            chrome.storage.local.set({
+                datoneSentCache: this.sentCache,
+                datEmailThrottleCache: this.emailThrottleCache
+            });
+
+            if (target) {
+                target.classList.add('dat-sent-success');
+                const sendBtn = row.querySelector('.dat-btn-send');
+                if (sendBtn) {
+                    sendBtn.innerHTML = ICONS.unblock;
+                    sendBtn.classList.add('dat-btn-success');
+                }
+                setTimeout(() => target.classList.remove('dat-sent-success'), 1000);
+            }
+
+            await new Promise(r => setTimeout(r, (CONFIG.autoSendDelaySec || 3) * 1000));
+
+        } catch (e) {
+            console.error('Auto-send failed:', e);
+            if (target) {
+                target.classList.add('dat-sent-error');
+                setTimeout(() => target.classList.remove('dat-sent-error'), 1000);
+            }
+        } finally {
+            this.activeProcessingKeys.delete(uniqueLoadKey);
+        }
+    },
+
+    _updateCounterHUD() {
+        let el = document.getElementById('dat-auto-counter');
+        if (!CONFIG.autoSendEnabled) { if (el) el.remove(); return; }
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'dat-auto-counter';
+            Object.assign(el.style, {
+                position: 'fixed', bottom: '16px', left: '16px', zIndex: 999999,
+                background: '#202124', color: '#e8eaed', padding: '8px 12px',
+                borderRadius: '8px', fontSize: '13px', fontFamily: 'sans-serif',
+                cursor: 'pointer', border: '1px solid #555'
+            });
+            el.onclick = () => {
+                if (confirm('Reset Counter?')) {
+                    this.sentCount = 0;
+                    chrome.storage.local.set({ datAutoSentCount: 0 });
+                    this._updateCounterHUD();
+                }
+            };
+            document.body.appendChild(el);
+        }
+        const limit = parseInt(CONFIG.autoSendLimit) || 0;
+        el.innerHTML = `🤖 Sent: <b>${this.sentCount}</b> / ${limit}`;
+    }
+};
+
+// =========================================================================
 // ========================== AUTO-SEND LOGIC ==============================
 // =========================================================================
 
@@ -225,8 +350,8 @@ function parseRowData(row) {
       destination = cities[1].getAttribute('data-original') || txt(cities[1]); 
   }
 
-  const pickupDate = find('.cell-timing .timing-container', mainContext) || find('.date', mainContext) || find('.pickup-date', mainContext);
-  const company = find('[data-test="load-company-cell"]', mainContext) || find('.company-name', mainContext) || find('.company-details', mainContext);
+  const pickupDate = find('.cell-timing .timing-container, .date, .pickup-date', mainContext);
+  const company = find('[data-test="load-company-cell"], .company-name, .company-details', mainContext);
   
   const emailLink = q(row, 'a[href^="mailto:"]') || row.closest('a[href^="mailto:"]');
   const email = emailLink ? txt(emailLink).replace(/^mailto:/i, '').trim() : '';
@@ -262,7 +387,8 @@ async function performSend(btn) {
 
   if (!data.email) { showToast('No email', false); return; }
   
-  const target = getHighlightTarget(btn);
+  const row = btn.closest('.row-container');
+  const target = row || getHighlightTarget(btn);
   const originalHTML = btn.innerHTML;
   btn.innerHTML = '<span style="font-size:18px">...</span>';
   
@@ -324,18 +450,23 @@ async function performUnblock(btn) {
 }
 
 function refreshAllButtonsForEmail(email) {
+    const containersToRefresh = new Set();
     document.querySelectorAll(`a[href*="${email}"]`).forEach(link => {
         const injectedContainer = link.closest('[data-dat-btn-injected]');
-        if (injectedContainer) injectedContainer.removeAttribute('data-dat-btn-injected');
-        const wrapper = link.closest('.dat-hover-wrapper');
-        if (wrapper) {
-            const btns = wrapper.querySelector('.dat-action-container');
+        if (injectedContainer) {
+            injectedContainer.removeAttribute('data-dat-btn-injected');
+            const btns = injectedContainer.querySelector('.dat-action-container');
             if(btns) btns.remove();
+            const row = link.closest('.row-container');
+            if (row) row.classList.remove('dat-sent-success', 'dat-sent-error');
+
             const target = getHighlightTarget(link);
             if (target) target.classList.remove('dat-sent-success', 'dat-sent-error', 'dat-blocked-state');
+
+            containersToRefresh.add(injectedContainer);
         }
     });
-    scanFullPage();
+    containersToRefresh.forEach(container => injectButtons(container));
 }
 
 // ---- INJECTION ----
@@ -388,79 +519,6 @@ function injectButtons(container) {
   parent.insertBefore(span, emailLink.nextSibling);
 }
 
-// ---- AUTO-SEND LOGIC ----
-async function processAutoSend(row) {
-  if (!CONFIG.autoSendEnabled) return; 
-
-  if (!row || row.dataset.datAutoSent === '1') return;
-  row.dataset.datAutoSent = '1'; 
-
-  if (autoSentCount >= (parseInt(CONFIG.autoSendLimit) || 3)) { updateCounterHUD(); return; }
-
-  const data = parseRowData(row);
-  if (!data.email) return;
-
-  if (isLandstar(data)) return;
-  if (isAiEmail(data.email)) return;
-  if (isUserBlocked(data.email)) return;
-
-  const emailLower = data.email.toLowerCase();
-  const uniqueLoadKey = [emailLower, data.origin, data.destination, data.pickupDate].join('|').toLowerCase();
-
-  if (activeProcessingKeys.has(uniqueLoadKey)) return;
-  
-  const lastSentTime = emailThrottleCache[emailLower] || 0;
-  if (Date.now() - lastSentTime < THROTTLE_MS) return;
-  if (sentCache[uniqueLoadKey] && (Date.now() - sentCache[uniqueLoadKey] < SENT_TTL)) return;
-
-  activeProcessingKeys.add(uniqueLoadKey);
-
-  const target = row.querySelector('.cell-company') || row;
-
-  try {
-    const payload = { ...data, today: new Date().toISOString().slice(0, 10) };
-    const subject = render(CONFIG.tmplSubject, payload);
-    const body = render(CONFIG.tmplBody, payload);
-    const html = `<p>${body.replace(/\n/g, '<br/>')}</p>`;
-    
-    const resp = await chrome.runtime.sendMessage({ type: 'GMAIL_SEND', to: data.email, subject, text: body, html });
-    if (!resp || !resp.ok) throw new Error(resp?.error || 'Auth Error');
-    
-    showToast(`Auto-sent: ${data.email}`, true);
-    autoSentCount++;
-    chrome.storage.local.set({ datAutoSentCount: autoSentCount });
-    updateCounterHUD();
-
-    sentCache[uniqueLoadKey] = Date.now();
-    emailThrottleCache[emailLower] = Date.now();
-    chrome.storage.local.set({
-      datoneSentCache: sentCache,
-      datEmailThrottleCache: emailThrottleCache
-    });
-    
-    if (target) {
-        target.classList.add('dat-sent-success');
-        const sendBtn = row.querySelector('.dat-btn-send');
-        if (sendBtn) {
-            sendBtn.innerHTML = ICONS.unblock;
-            sendBtn.classList.add('dat-btn-success');
-        }
-        setTimeout(() => target.classList.remove('dat-sent-success'), 1000);
-    }
-
-    await new Promise(r => setTimeout(r, (CONFIG.autoSendDelaySec || 3) * 1000));
-
-  } catch (e) {
-    console.error('Auto-send failed:', e);
-    if (target) {
-        target.classList.add('dat-sent-error');
-        setTimeout(() => target.classList.remove('dat-sent-error'), 1000);
-    }
-  } finally {
-    activeProcessingKeys.delete(uniqueLoadKey);
-  }
-}
-
 // ---- LISTENER & OBSERVER ----
 document.addEventListener('click', (e) => {
     const btn = e.target.closest('.dat-btn');
@@ -483,10 +541,10 @@ function handleAddedNode(node) {
     companyLinks.forEach(link => injectButtons(link.parentNode));
 
     if (node.matches && node.matches('.row-container')) {
-        processAutoSend(node);
+        AutoSendManager.processRow(node);
     }
     const newAutoRows = node.querySelectorAll('.row-container');
-    newAutoRows.forEach(processAutoSend);
+    newAutoRows.forEach(row => AutoSendManager.processRow(row));
 }
 
 function startSmartObserver() {
@@ -508,32 +566,7 @@ function scanFullPage() {
     document.querySelectorAll('.row-container').forEach(injectButtons);
     document.querySelectorAll('.contacts__email').forEach(injectButtons);
     document.querySelectorAll('dat-company a[href^="mailto:"]').forEach(link => injectButtons(link.parentNode));
-    document.querySelectorAll('.row-container').forEach(processAutoSend);
-}
-
-function updateCounterHUD() {
-  let el = document.getElementById('dat-auto-counter');
-  if (!CONFIG.autoSendEnabled) { if (el) el.remove(); return; }
-  if (!el) {
-    el = document.createElement('div');
-    el.id = 'dat-auto-counter';
-    Object.assign(el.style, {
-      position: 'fixed', bottom: '16px', left: '16px', zIndex: 999999,
-      background: '#202124', color: '#e8eaed', padding: '8px 12px',
-      borderRadius: '8px', fontSize: '13px', fontFamily: 'sans-serif',
-      cursor: 'pointer', border: '1px solid #555'
-    });
-    el.onclick = () => { 
-        if (confirm('Reset Counter?')) { 
-            autoSentCount = 0; 
-            chrome.storage.local.set({ datAutoSentCount: 0 }); 
-            updateCounterHUD(); 
-        } 
-    };
-    document.body.appendChild(el);
-  }
-  const limit = parseInt(CONFIG.autoSendLimit) || 0;
-  el.innerHTML = `🤖 Sent: <b>${autoSentCount}</b> / ${limit}`;
+    document.querySelectorAll('.row-container').forEach(row => AutoSendManager.processRow(row));
 }
 
 // ---- KEYBOARD NAVIGATION (TABS ONLY) ----

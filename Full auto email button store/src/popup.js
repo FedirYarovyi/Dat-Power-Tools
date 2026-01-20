@@ -1,175 +1,194 @@
-document.addEventListener('DOMContentLoaded', () => {
+const DEFAULTS = {
+  tmplSubject: 'Interested: {{origin}} → {{destination}} ({{pickupDate}} {{#if trailer}}| {{trailer}}{{/if}} {{#if referenceId}}| Ref {{referenceId}}{{/if}})',
+  tmplBody: `Hello,\n\nI'm interested in the load {{origin}} → {{destination}} on {{pickupDate}}.\n{{#if referenceId}}Reference: {{referenceId}}{{/if}}\nPlease share details.\n\n{{#if phone}}You can also call me at {{phone}}.{{/if}}\nThanks!`,
+  autoSendEnabled: false,
+  blockAiEmails: true,
+  staticButtons: false,
+  sidebarCloserEnabled: false,
+  autoSendLimit: 3,
+  autoSendDelaySec: 3,
+  blockedEmails: [],
+  buttonsEnabled: true,
+};
 
-  const DEFAULTS = {
-    tmplSubject: 'Interested: {{origin}} → {{destination}} ({{pickupDate}} {{#if referenceId}}| Ref {{referenceId}}{{/if}})',
-    tmplBody: `Hello,\n\nI'm interested in the load {{origin}} → {{destination}} on {{pickupDate}}.\n{{#if referenceId}}Reference: {{referenceId}}{{/if}}\nPlease share details.\n\n{{#if phone}}Call me at {{phone}}.{{/if}}\nThanks!`,
-    autoSendEnabled: false,
-    blockAiEmails: true,
-    staticButtons: false,
-    sidebarCloserEnabled: false, // Новая настройка
-    autoSendLimit: 3,
-    autoSendDelaySec: 3,
-    blockedEmails: []
-  };
+const elements = {
+    // UI
+    sidebarCloserEnabled: document.getElementById('sidebarCloserEnabled'),    
+    // Auto-Send
+    autoSendEnabled: document.getElementById('autoSendEnabled'),
+    autoSendLimit: document.getElementById('autoSendLimit'),
+    autoSendDelaySec: document.getElementById('autoSendDelaySec'),
+    // Buttons
+    buttonsEnabled: document.getElementById('buttonsEnabled'),
+    staticButtons: document.getElementById('staticButtons'),
+    blockAiEmails: document.getElementById('blockAiEmails'),
+    // Templates
+    tmplSubject: document.getElementById('tmplSubject'),
+    tmplBody: document.getElementById('tmplBody'),
+    // Blocklist
+    newBlockedEmail: document.getElementById('newBlockedEmail'),
+    addBlockedEmail: document.getElementById('addBlockedEmail'),
+    blockedList: document.getElementById('blockedList'),
+    // Gmail
+    gmailStatusContainer: document.getElementById('gmail-status-container'),
+};
 
-  const UI = {
-    elements: {
-      subject: document.getElementById('tmplSubject'),
-      body: document.getElementById('tmplBody'),
-      autoEnable: document.getElementById('autoSendEnabled'),
-      staticBtns: document.getElementById('staticButtons'),
-      sidebarEnable: document.getElementById('sidebarCloserEnabled'), // Новый элемент
-      aiBlock: document.getElementById('blockAiEmails'),
-      limit: document.getElementById('autoSendLimit'),
-      delay: document.getElementById('autoSendDelaySec'),
-      blockList: document.getElementById('blockedListContainer'),
-      newBlockInput: document.getElementById('newBlockEmail'),
-      statusMsg: document.getElementById('statusMsg'),
-      connectBtn: document.getElementById('connectBtn'),
-      testBtn: document.getElementById('sendTestBtn'),
-      addBlockBtn: document.getElementById('addBlockBtn')
-    },
-    
-    state: { ...DEFAULTS },
-    saveTimer: null,
+let blockedEmails = [];
 
-    async init() {
-      const data = await chrome.storage.local.get(null);
-      this.state = { ...DEFAULTS, ...data };
-      
-      if (!this.state.tmplSubject) this.state.tmplSubject = DEFAULTS.tmplSubject;
-      if (!this.state.tmplBody) this.state.tmplBody = DEFAULTS.tmplBody;
+// --- Tab Logic ---
+function initializeTabs() {
+    const tabLinks = document.querySelectorAll('.tab-link');
+    const tabContents = document.querySelectorAll('.tab-content');
 
-      this.render();
-      this.bindEvents();
-    },
+    tabLinks.forEach(link => {
+        link.addEventListener('click', () => {
+            const tabId = link.getAttribute('data-tab');
+            
+            tabLinks.forEach(l => l.classList.remove('active'));
+            tabContents.forEach(c => c.classList.remove('active'));
 
-    render() {
-      const { elements, state } = this;
-      elements.subject.value = state.tmplSubject;
-      elements.body.value = state.tmplBody;
-      elements.autoEnable.checked = state.autoSendEnabled;
-      elements.staticBtns.checked = state.staticButtons;
-      elements.sidebarEnable.checked = state.sidebarCloserEnabled; // Рендер чекбокса
-      elements.aiBlock.checked = state.blockAiEmails;
-      elements.limit.value = state.autoSendLimit;
-      elements.delay.value = state.autoSendDelaySec;
-      
-      this.renderBlockList();
-    },
-
-    renderBlockList() {
-      const list = this.state.blockedEmails || [];
-      const container = this.elements.blockList;
-      container.innerHTML = '';
-
-      if (list.length === 0) {
-        container.innerHTML = '<div style="padding:10px; color:#666; text-align:center;">No blocked emails</div>';
-        return;
-      }
-
-      list.forEach(email => {
-        const div = document.createElement('div');
-        div.className = 'block-item';
-        div.innerHTML = `<span>${email}</span><button class="del-btn" data-email="${email}">✕</button>`;
-        container.appendChild(div);
-      });
-    },
-
-    triggerAutoSave(immediate = false) {
-        const { elements } = this;
-        
-        elements.statusMsg.textContent = 'Saving...';
-        elements.statusMsg.style.color = '#fbab18';
-        elements.statusMsg.style.opacity = '1';
-
-        const newState = {
-            tmplSubject: elements.subject.value.trim(),
-            tmplBody: elements.body.value.trim(),
-            autoSendEnabled: elements.autoEnable.checked,
-            staticButtons: elements.staticBtns.checked,
-            sidebarCloserEnabled: elements.sidebarEnable.checked, // Сохранение настройки
-            blockAiEmails: elements.aiBlock.checked,
-            autoSendLimit: parseInt(elements.limit.value, 10),
-            autoSendDelaySec: parseInt(elements.delay.value, 10),
-            blockedEmails: this.state.blockedEmails
-        };
-
-        const doSave = async () => {
-            await chrome.storage.local.set(newState);
-            this.state = newState;
-            elements.statusMsg.textContent = 'All changes saved';
-            elements.statusMsg.style.color = '#8ab4f8';
-            setTimeout(() => { elements.statusMsg.style.opacity = '0'; }, 2000);
-        };
-
-        if (immediate) {
-            if (this.saveTimer) clearTimeout(this.saveTimer);
-            doSave();
-        } else {
-            if (this.saveTimer) clearTimeout(this.saveTimer);
-            this.saveTimer = setTimeout(doSave, 500);
-        }
-    },
-
-    addBlock() {
-      const email = this.elements.newBlockInput.value.trim().toLowerCase();
-      if (email && email.includes('@') && !this.state.blockedEmails.includes(email)) {
-        this.state.blockedEmails.push(email);
-        this.renderBlockList();
-        this.elements.newBlockInput.value = '';
-        this.triggerAutoSave(true);
-      }
-    },
-
-    removeBlock(email) {
-      this.state.blockedEmails = this.state.blockedEmails.filter(e => e !== email);
-      this.renderBlockList();
-      this.triggerAutoSave(true);
-    },
-
-    bindEvents() {
-      const el = this.elements;
-
-      el.autoEnable.onchange = () => this.triggerAutoSave(true);
-      el.staticBtns.onchange = () => this.triggerAutoSave(true);
-      el.sidebarEnable.onchange = () => this.triggerAutoSave(true); // Слушатель чекбокса
-      el.aiBlock.onchange = () => this.triggerAutoSave(true);
-
-      el.subject.oninput = () => this.triggerAutoSave(false);
-      el.body.oninput = () => this.triggerAutoSave(false);
-      el.limit.oninput = () => this.triggerAutoSave(false);
-      el.delay.oninput = () => this.triggerAutoSave(false);
-
-      el.addBlockBtn.onclick = () => this.addBlock();
-      el.newBlockInput.onkeypress = (e) => e.key === 'Enter' && this.addBlock();
-      
-      el.blockList.onclick = (e) => {
-        if (e.target.classList.contains('del-btn')) {
-          this.removeBlock(e.target.dataset.email);
-        }
-      };
-
-      el.connectBtn.onclick = async () => {
-        try {
-          const res = await chrome.runtime.sendMessage({ type: 'AUTH_CONNECT' });
-          alert(res.ok ? 'Connected!' : 'Error: ' + res.error);
-        } catch (e) { alert('Error: ' + e.message); }
-      };
-
-      el.testBtn.onclick = async () => {
-        const prev = el.testBtn.textContent;
-        el.testBtn.textContent = '...';
-        const res = await chrome.runtime.sendMessage({
-          type: 'GMAIL_SEND',
-          subject: '[TEST] ' + el.subject.value,
-          text: el.body.value
+            link.classList.add('active');
+            document.getElementById(tabId).classList.add('active');
         });
-        el.testBtn.textContent = res.ok ? 'Sent!' : 'Failed';
-        setTimeout(() => el.testBtn.textContent = prev, 2000);
-      };
-    }
+    });
+}
+
+// --- Settings Logic ---
+async function saveSettings() {
+  const settingsToSave = {
+    sidebarCloserEnabled: elements.sidebarCloserEnabled.checked,
+    staticButtons: elements.staticButtons.checked,
+    autoSendEnabled: elements.autoSendEnabled.checked,
+    autoSendLimit: parseInt(elements.autoSendLimit.value, 10) || DEFAULTS.autoSendLimit,
+    autoSendDelaySec: parseInt(elements.autoSendDelaySec.value, 10) || DEFAULTS.autoSendDelaySec,
+    buttonsEnabled: elements.buttonsEnabled.checked,
+    blockAiEmails: elements.blockAiEmails.checked,
+    tmplSubject: elements.tmplSubject.value,
+    tmplBody: elements.tmplBody.value,
+    blockedEmails: blockedEmails,
   };
 
-  UI.init();
+  return chrome.storage.local.set(settingsToSave);
+}
+
+function loadSettings() {
+  chrome.storage.local.get(DEFAULTS, (items) => {
+    elements.sidebarCloserEnabled.checked = items.sidebarCloserEnabled;
+    elements.staticButtons.checked = items.staticButtons;
+    elements.autoSendEnabled.checked = items.autoSendEnabled;
+    elements.autoSendLimit.value = items.autoSendLimit;
+    elements.autoSendDelaySec.value = items.autoSendDelaySec;
+    elements.buttonsEnabled.checked = items.buttonsEnabled;
+    elements.blockAiEmails.checked = items.blockAiEmails;
+    elements.tmplSubject.value = items.tmplSubject;
+    elements.tmplBody.value = items.tmplBody;
+    blockedEmails = Array.isArray(items.blockedEmails) ? items.blockedEmails : [];
+    renderBlocklist();
+  });
+}
+
+// --- Blocklist Logic ---
+function renderBlocklist() {
+  elements.blockedList.innerHTML = '';
+  if (blockedEmails.length === 0) {
+    elements.blockedList.innerHTML = '<div class="block-item" style="justify-content: center; color: var(--text-muted);">No emails blocked.</div>';
+    return;
+  }
+  blockedEmails.forEach((email, index) => {
+    const item = document.createElement('div');
+    item.className = 'block-item';
+    item.innerHTML = `<span>${email}</span><button class="del-btn" data-index="${index}">×</button>`;
+    elements.blockedList.appendChild(item);
+  });
+}
+
+function addBlockedEmail() {
+  const email = elements.newBlockedEmail.value.trim().toLowerCase();
+  if (email && !blockedEmails.includes(email)) {
+    blockedEmails.push(email);
+    blockedEmails.sort();
+    elements.newBlockedEmail.value = '';
+    renderBlocklist();
+  }
+}
+
+function handleBlocklistClick(e) {
+  if (e.target.classList.contains('del-btn')) {
+    const index = parseInt(e.target.dataset.index, 10);
+    blockedEmails.splice(index, 1);
+    renderBlocklist();
+  }
+}
+
+// --- Gmail Auth Logic ---
+async function checkAuthStatus() {
+    try {
+        const response = await chrome.runtime.sendMessage({ type: 'AUTH_CONNECT', interactive: false });
+        if (!response || !response.ok) {
+            throw new Error(response?.error || 'Silent auth failed');
+        }
+        elements.gmailStatusContainer.innerHTML = '<span class="gmail-connected"> Connected to Gmail</span>';
+    } catch (error) {
+        // If silent fails, show the connect button
+        elements.gmailStatusContainer.innerHTML = '<button id="connectGmail" class="btn-connect">Connect Gmail Account</button>';
+        document.getElementById('connectGmail').addEventListener('click', connectGmail);
+    }
+}
+
+async function connectGmail() {
+    const btn = document.getElementById('connectGmail');
+    if (btn) {
+        btn.textContent = 'Connecting...';
+        btn.disabled = true;
+    }
+
+    try {
+        const response = await chrome.runtime.sendMessage({ type: 'AUTH_CONNECT', interactive: true });
+        if (!response || !response.ok) {
+            throw new Error(response?.error || 'Interactive auth failed');
+        }
+        elements.gmailStatusContainer.innerHTML = '<span class="gmail-connected"> Connected to Gmail</span>';
+    } catch (err) {
+        elements.gmailStatusContainer.innerHTML = '<span class="gmail-error"> Connection failed. Please try again.</span>';
+        // Re-add the button after a delay
+        setTimeout(checkAuthStatus, 2000);
+    }
+}
+
+// --- Event Listeners ---
+document.addEventListener('DOMContentLoaded', () => {
+    initializeTabs();
+    loadSettings();
+    checkAuthStatus();
+    
+    // --- Auto-saving listeners ---
+    const simpleChangeElements = [
+        elements.sidebarCloserEnabled, elements.staticButtons, elements.autoSendEnabled,
+        elements.autoSendLimit, elements.autoSendDelaySec, elements.blockAiEmails
+    ];
+    simpleChangeElements.forEach(el => el.addEventListener('change', saveSettings));
+
+    elements.tmplSubject.addEventListener('input', saveSettings);
+    elements.tmplBody.addEventListener('input', saveSettings);
+
+    // Master switch requires a reload
+    elements.buttonsEnabled.addEventListener('change', () => {
+        saveSettings().then(() => {
+            chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+                if (tabs[0]?.url?.includes('one.dat.com')) {
+                    chrome.tabs.reload(tabs[0].id);
+                }
+            });
+        });
+    });
+
+    // --- Blocklist listeners ---
+    elements.addBlockedEmail.addEventListener('click', addBlockedEmail);
+    elements.newBlockedEmail.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            addBlockedEmail();
+        }
+    });
+    elements.blockedList.addEventListener('click', handleBlocklistClick);
 });

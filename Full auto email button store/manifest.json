@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "DAT One Power Tools (Email + UI)",
-  "version": "2.0.0", 
+  "version": "3.0.0", 
   "description": "All-in-one tool: Gmail Auto-sender and Sidebar/Column manager for DAT One.",
   "permissions": [
     "identity",
@@ -13,7 +13,7 @@
     "https://accounts.google.com/*"
   ],
   "oauth2": {
-    "client_id": "1056426121160-a7rj5g7tune1adgtm1m1h96tqaan7o13.apps.googleusercontent.com",
+    "client_id": "1056426121160-15ruam80bdp865h0s6910j98699cg5c5.apps.googleusercontent.com",
     "scopes": [
       "https://www.googleapis.com/auth/gmail.send",
       "https://www.googleapis.com/auth/gmail.settings.basic"

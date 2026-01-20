@@ -1,67 +1,140 @@
-<!doctype html>
+<!DOCTYPE html>
 <html>
-  <head>
-    <meta charset="utf-8" />
-    <title>DAT Power Tools</title>
-    <link rel="stylesheet" href="popup.css">
-  </head>
-  <body>
-    <h3><span>DAT</span> &nbsp;Power Tools</h3>
-    <button id="connectBtn" class="btn-connect">Connect Gmail</button>
-    
-    <div class="card">
-        <div class="toggle-row">
-            <div><span>Sidebar & Columns</span><span class="toggle-desc">Hide sidebar, fix columns</span></div>
-            <label class="switch"><input type="checkbox" id="sidebarCloserEnabled"><span class="slider"></span></label>
-        </div>
-        <div class="toggle-row">
-            <div><span>Always Show Buttons</span><span class="toggle-desc">Fix buttons next to email</span></div>
-            <label class="switch"><input type="checkbox" id="staticButtons"><span class="slider"></span></label>
-        </div>
-    </div>
+<head>
+  <title>DAT Power Tools</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
 
+  <h3>DAT Power Tools <span>Settings</span></h3>
+
+  <div id="gmail-status-container"></div>
+
+  <div class="tab-nav">
+    <button class="tab-link active" data-tab="tab-ui">UI</button>
+    <button class="tab-link" data-tab="tab-autobot">Auto-Bot</button>
+    <button class="tab-link" data-tab="tab-buttons">Buttons</button>
+    <button class="tab-link" data-tab="tab-templates">Templates</button>
+  </div>
+
+  <!-- UI Settings Tab -->
+  <div id="tab-ui" class="tab-content active">
     <div class="card">
       <div class="toggle-row">
-        <div><span>Enable Auto-Send</span><span class="toggle-desc">Automatically emails brokers</span></div>
-        <label class="switch"><input type="checkbox" id="autoSendEnabled"><span class="slider"></span></label>
-      </div>
-      <div class="toggle-row">
-        <div><span>Block AI Emails</span><span class="toggle-desc">Skip .ai domains</span></div>
-        <label class="switch"><input type="checkbox" id="blockAiEmails"><span class="slider"></span></label>
-      </div>
-      <div class="grid">
-        <div><label>Limit</label><input id="autoSendLimit" type="number" min="1"></div>
-        <div><label>Delay (sec)</label><input id="autoSendDelaySec" type="number" min="1"></div>
+        <div>
+          <strong>Sidebar &amp; Cell Expansion</strong>
+          <span class="toggle-desc">Adds a button to hide the sidebar and adjusts columns.</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="sidebarCloserEnabled">
+          <span class="slider"></span>
+        </label>
       </div>
     </div>
+  </div>
 
+  <!-- Auto-Send Bot Tab -->
+  <div id="tab-autobot" class="tab-content">
     <div class="card">
-      <label>Template</label>
-      <input id="tmplSubject" placeholder="Subject...">
+       <div class="toggle-row">
+        <div>
+          <strong>Enable Auto-Send Bot</strong>
+          <span class="toggle-desc">Automatically sends emails on new load results.</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="autoSendEnabled">
+          <span class="slider"></span>
+        </label>
+      </div>
+      <hr class="divider">
+      <label for="autoSendLimit">Auto-Send Limit</label>
+      <input type="number" id="autoSendLimit" min="1">
+      <span class="toggle-desc">Max emails to auto-send per session.</span>
+      
+      <div style="height: 16px;"></div>
+
+      <label for="autoSendDelaySec">Delay Between Sends (seconds)</label>
+      <input type="number" id="autoSendDelaySec" min="1">
+      <span class="toggle-desc">Wait time between each automatic email.</span>
+
+      <hr class="divider">
+
+      <label>Blocked Emails</label>
+      <div style="display: flex; gap: 8px;">
+        <input type="email" id="newBlockedEmail" placeholder="e.g., broker@domain.com" style="margin-bottom: 0;">
+        <button id="addBlockedEmail" class="btn-add">Add</button>
+      </div>
+      <div class="block-list" id="blockedList">
+        <!-- Items will be injected here -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Buttons Tab -->
+  <div id="tab-buttons" class="tab-content">
+    <div class="card">
+      <div class="toggle-row">
+        <div>
+          <strong>Enable All Button Features</strong>
+          <span class="toggle-desc">Master switch for Send/Block buttons and popups.</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="buttonsEnabled">
+          <span class="slider"></span>
+        </label>
+      </div>
+      <hr class="divider">
+      <div class="toggle-row">
+        <div>
+          <strong>Block AI-Generated Emails</strong>
+          <span class="toggle-desc">Warn and prevent sending to *.ai domains.</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="blockAiEmails">
+          <span class="slider"></span>
+        </label>
+      </div>
+      <hr class="divider">
+      <div class="toggle-row">
+        <div>
+          <strong>Always Show Buttons</strong>
+          <span class="toggle-desc">Show Send/Block buttons without hovering.</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="staticButtons">
+          <span class="slider"></span>
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <!-- Templates Tab -->
+  <div id="tab-templates" class="tab-content">
+    <div class="card">
+      <label for="tmplSubject">Email Subject Template</label>
       <div class="var-chips">
-        <span class="chip">{{origin}}</span><span class="chip">{{destination}}</span>
-        <span class="chip">{{pickupDate}}</span><span class="chip">{{trailer}}</span>
+        <span class="chip">{{origin}}</span>
+        <span class="chip">{{destination}}</span>
+        <span class="chip">{{pickupDate}}</span>
+        <span class="chip">{{trailer}}</span>
         <span class="chip">{{referenceId}}</span>
       </div>
-      <textarea id="tmplBody" placeholder="Body..."></textarea>
-    </div>
+      <textarea id="tmplSubject" rows="3"></textarea>
 
-    <div class="card">
-      <label>Blacklist</label>
-      <div style="display:flex; gap:8px; margin-bottom:8px">
-        <input id="newBlockEmail" placeholder="email@example.com">
-        <button id="addBlockBtn" class="btn-add">Add</button>
+      <label for="tmplBody">Email Body Template</label>
+      <div class="var-chips">
+        <span class="chip">{{origin}}</span>
+        <span class="chip">{{destination}}</span>
+        <span class="chip">{{pickupDate}}</span>
+        <span class="chip">{{referenceId}}</span>
+        <span class="chip">{{phone}}</span>
       </div>
-      <div id="blockedListContainer" class="block-list"></div>
+      <textarea id="tmplBody" rows="6"></textarea>
     </div>
+  </div>
 
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px;">
-        <div id="statusMsg" style="font-size: 11px; color: #8ab4f8; opacity: 0; transition: opacity 0.3s;">
-            All changes saved
-        </div>
-        <button id="sendTestBtn" class="btn-secondary" style="flex: 0 0 80px;">Test Email</button>
-    </div>
+  <!-- No Save Button - Auto-saves on change -->
 
-    <script src="popup.js"></script>
-  </body>
+  <script src="popup.js"></script>
+</body>
 </html>

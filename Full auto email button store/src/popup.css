@@ -36,6 +36,56 @@ h3 {
 }
 h3 span { color: var(--primary); }
 
+/* Gmail Connect */
+.btn-connect {
+  width: 100%;
+  background: #4285F4;
+  color: #fff;
+  margin-bottom: 16px;
+  border: 1px solid var(--border);
+}
+.btn-connect:hover { background: #5a95f5; }
+.btn-connect:disabled { background: #5f6368; cursor: not-allowed; }
+
+#gmail-status-container {
+  margin-bottom: 16px;
+  text-align: center;
+  font-size: 12px;
+}
+.gmail-connected {
+  color: #34a853;
+  font-weight: bold;
+}
+.gmail-error {
+  color: var(--danger);
+}
+
+/* Tabs */
+.tab-nav {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 16px;
+}
+
+.tab-link {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  padding: 8px 12px;
+  cursor: pointer;
+  font-size: 13px;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+
+.tab-link.active {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+}
+
+.tab-content { display: none; }
+.tab-content.active { display: block; }
+
 .card {
   background: var(--card-bg);
   border-radius: var(--radius);
@@ -83,6 +133,7 @@ textarea {
   align-items: center;
   margin-bottom: 12px;
 }
+.toggle-row:last-child { margin-bottom: 0; }
 
 .toggle-desc {
   font-size: 11px;
@@ -148,6 +199,7 @@ input:checked + .slider:before { transform: translateX(16px); }
   max-height: 100px;
   overflow-y: auto;
   border: 1px solid var(--border);
+  margin-top: 12px;
   border-radius: 6px;
   background: var(--input-bg);
 }
@@ -159,6 +211,7 @@ input:checked + .slider:before { transform: translateX(16px); }
   border-bottom: 1px solid var(--border);
   font-size: 12px;
 }
+.block-item:last-child { border-bottom: none; }
 
 .del-btn {
   background: none;
@@ -171,21 +224,17 @@ input:checked + .slider:before { transform: translateX(16px); }
 /* Кнопки */
 .btn-group { display: flex; gap: 12px; margin-top: 20px; }
 
-button {
+.btn-group button {
   flex: 1;
+}
+
+button {
   padding: 10px;
   border: none;
   border-radius: 6px;
   font-weight: 600;
   cursor: pointer;
-}
-
-.btn-connect {
-  width: 100%;
-  background: #2b2c2f;
-  color: #fff;
-  margin-bottom: 16px;
-  border: 1px solid var(--border);
+  box-sizing: border-box;
 }
 
 .btn-primary { background: var(--primary); color: #202124; }
@@ -196,4 +245,10 @@ button {
   flex: 0 0 auto;
   width: 60px;
   height: 38px;
+}
+
+hr.divider {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 16px 0;
 }

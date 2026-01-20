@@ -54,10 +54,21 @@ body:not(.dat-mode-always-visible) .dat-hover-wrapper:hover .dat-action-containe
 }
 
 /* --- 4. РЕЖИМ "ALWAYS SHOW" --- */
-body.dat-mode-always-visible .dat-action-container {
+body.dat-mode-always-visible .row-container .dat-action-container {
     opacity: 1 !important;
     visibility: visible !important;
-    background: linear-gradient(to right, transparent 0%, rgba(255,255,255,0.8) 40%, rgba(255,255,255,1) 100%);
+    background: linear-gradient(to right, transparent 0%, white 20%, white 100%);
+}
+
+/* For even (gray) rows in always-visible mode */
+body.dat-mode-always-visible .row-container:nth-child(even) .dat-action-container {
+    background: linear-gradient(to right, transparent 0%, #f6f7f9 20%, #f6f7f9 100%);
+}
+
+/* For hovered or selected rows (blueish background) in always-visible mode */
+body.dat-mode-always-visible .row-container:hover .dat-action-container,
+body.dat-mode-always-visible .row-container.selected-row .dat-action-container {
+    background: linear-gradient(to right, transparent 0%, #e9effe 20%, #e9effe 100%);
 }
 
 /* --- 5. CONTACT INFORMATION --- */
@@ -85,19 +96,21 @@ body.dat-mode-always-visible .dat-action-container {
 }
 
 /* --- 6. ЦВЕТА СТАТУСОВ --- */
+.row-container,
 .cell-company,      
 .contacts__email {  
     transition: background-color 0.2s ease;
     border-radius: 4px;
 }
+.row-container.dat-sent-success,
 .cell-company.dat-sent-success, .contacts__email.dat-sent-success {
     background-color: rgba(24, 128, 56, 0.15) !important; 
 }
+.row-container.dat-sent-error,
 .cell-company.dat-sent-error, .contacts__email.dat-sent-error {
     background-color: rgba(217, 48, 37, 0.15) !important; 
 }
-.cell-company.dat-blocked-state a, 
-.contacts__email.dat-blocked-state a {
+.dat-blocked-state a[href^="mailto:"] {
     text-decoration: line-through;
     color: #5f6368;
 }
