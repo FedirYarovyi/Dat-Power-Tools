@@ -1,10 +1,9 @@
 // ====================== background.js (UNIVERSAL AUTH + SIGNATURES) ======================
+import { GOOGLE_CLIENT_ID_WEB } from './config.js';
 
 // Константы
-const GOOGLE_CLIENT_ID_WEB = '1056426121160-egr0hmqt43ep61f9oiikjivb2hih73el.apps.googleusercontent.com';
 const AUTH_SCOPES = [
   'https://www.googleapis.com/auth/gmail.send',
-  'https://www.googleapis.com/auth/gmail.readonly',
   'https://www.googleapis.com/auth/gmail.settings.basic'
 ];
 
@@ -39,42 +38,60 @@ function getChromeIdentityToken(interactive) {
 }
 
 async function getWebFlowToken(interactive) {
-  const { webAccessToken, webTokenExpiresAt } = await chrome.storage.local.get(['webAccessToken', 'webTokenExpiresAt']);
-  const now = Date.now();
-  
-  if (webAccessToken && webTokenExpiresAt && now < webTokenExpiresAt - 60000) {
-    return { token: webAccessToken, source: 'web' };
-  }
+    const { webAccessToken, webTokenExpiresAt } = await chrome.storage.local.get(['webAccessToken', 'webTokenExpiresAt']);
+    const now = Date.now();
 
-  if (!interactive) throw new Error('Auth required');
+    if (webAccessToken && webTokenExpiresAt && now < webTokenExpiresAt - 60000) {
+        return { token: webAccessToken, source: 'web' };
+    }
 
-  const redirectUrl = chrome.identity.getRedirectURL();
-  const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
-  authUrl.searchParams.set('client_id', GOOGLE_CLIENT_ID_WEB);
-  authUrl.searchParams.set('redirect_uri', redirectUrl);
-  authUrl.searchParams.set('response_type', 'token');
-  authUrl.searchParams.set('scope', AUTH_SCOPES.join(' '));
-  
-  const finalUrl = await launchWebAuthFlow(authUrl.toString(), true);
-  
-  const params = new URLSearchParams(new URL(finalUrl).hash.slice(1));
-  const newToken = params.get('access_token');
-  const expiresIn = parseInt(params.get('expires_in') || '3600', 10);
+    // Helper to perform the auth flow, either silently or interactively
+    const doAuthFlow = async (isInteractive) => {
+        const redirectUrl = chrome.identity.getRedirectURL();
+        const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+        authUrl.searchParams.set('client_id', GOOGLE_CLIENT_ID_WEB);
+        authUrl.searchParams.set('redirect_uri', redirectUrl);
+        authUrl.searchParams.set('response_type', 'token');
+        authUrl.searchParams.set('scope', AUTH_SCOPES.join(' '));
 
-  if (!newToken) throw new Error('OAuth failed: No token in response');
+        if (!isInteractive) {
+            authUrl.searchParams.set('prompt', 'none');
+        }
 
-  await chrome.storage.local.set({ 
-    webAccessToken: newToken, 
-    webTokenExpiresAt: Date.now() + (expiresIn * 1000) 
-  });
+        const finalUrl = await launchWebAuthFlow(authUrl.toString(), isInteractive);
+        const params = new URLSearchParams(new URL(finalUrl).hash.slice(1));
+        const newToken = params.get('access_token');
+        const expiresIn = parseInt(params.get('expires_in') || '3600', 10);
 
-  return { token: newToken, source: 'web' };
+        if (!newToken) throw new Error('OAuth failed: No token in response from ' + (isInteractive ? 'interactive' : 'silent') + ' flow.');
+
+        await chrome.storage.local.set({
+            webAccessToken: newToken,
+            webTokenExpiresAt: Date.now() + (expiresIn * 1000)
+        });
+        return newToken;
+    };
+
+    try {
+        const token = await doAuthFlow(false); // 1. Try silent refresh
+        console.log('DAT Ext: Silently refreshed web auth token.');
+        return { token, source: 'web' };
+    } catch (silentErr) {
+        if (interactive) { // 2. If silent fails, try interactive
+            console.log('DAT Ext: Silent refresh failed, starting interactive login.');
+            const token = await doAuthFlow(true);
+            return { token, source: 'web' };
+        }
+        throw new Error('Auth required and silent refresh failed.'); // 3. If non-interactive, fail
+    }
 }
 
 function launchWebAuthFlow(url, interactive) {
   return new Promise((resolve, reject) => {
-    chrome.identity.launchWebAuthFlow({ url, interactive }, (responseUrl) => {
-      if (chrome.runtime.lastError) return reject(new Error(chrome.runtime.lastError.message));
+    chrome.identity.launchWebAuthFlow({ url, interactive }, (responseUrl) => { // The 'interactive' flag is passed here
+      if (chrome.runtime.lastError || !responseUrl) {
+        return reject(new Error(chrome.runtime.lastError?.message || 'Web Auth Flow failed or was cancelled.'));
+      }
       resolve(responseUrl);
     });
   });
@@ -167,33 +184,30 @@ async function getGmailProfileAndSignature() {
 
 async function _fetchGmailProfileAndSignature() {
   try {
-    // Получаем профиль и настройки отправки (SendAs)
-    const [profile, sendAs] = await Promise.all([
-      fetchJsonOrAuthEmpty('https://www.googleapis.com/gmail/v1/users/me/profile'),
-      fetchJsonOrAuthEmpty('https://www.googleapis.com/gmail/v1/users/me/settings/sendAs')
-    ]);
+    // Получаем настройки отправки (SendAs), которые содержат и email, и подпись
+    const sendAs = await fetchJsonOrAuthEmpty('https://www.googleapis.com/gmail/v1/users/me/settings/sendAs');
 
-    if (profile.__auth_error || sendAs.__auth_error) {
+    if (sendAs.__auth_error) {
       console.warn('DAT Ext: Auth error fetching signature.');
       return { fromAddr: 'me', signatureHtml: '', __auth_error: true };
     }
 
-    let fromAddr = profile?.emailAddress || 'me';
+    let fromAddr = 'me';
     let signatureHtml = '';
 
-    // Ищем правильный "Отправить как" (псевдоним) и его подпись
-    if (sendAs?.sendAs && Array.isArray(sendAs.sendAs)) {
+    // Ищем основной или стандартный псевдоним для отправки
+    if (sendAs?.sendAs && Array.isArray(sendAs.sendAs) && sendAs.sendAs.length > 0) {
       const preferred = sendAs.sendAs.find(s => s.isDefault) 
-                     || sendAs.sendAs.find(s => s.sendAsEmail === fromAddr) 
+                     || sendAs.sendAs.find(s => s.isPrimary) // isPrimary - хороший фоллбэк
                      || sendAs.sendAs[0];
       
       if (preferred) {
         signatureHtml = preferred.signature || '';
-        fromAddr = preferred.sendAsEmail;
+        fromAddr = preferred.sendAsEmail || 'me';
       }
     }
 
-    console.log('DAT Ext: Found signature. Length:', signatureHtml.length);
+    console.log(`DAT Ext: Found signature for ${fromAddr}. Length:`, signatureHtml.length);
     return { fromAddr, signatureHtml };
 
   } catch (e) {
@@ -250,13 +264,58 @@ function buildMimeMessage({ from, to, subject, bodyHtml }) {
 // ==================== MAIN LISTENERS ====================
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg.type === 'GET_AUTH_STATUS') {
+    (async () => {
+        try {
+            // Эта функция проверяет silent auth и возвращает email
+            let { fromAddr } = await getGmailProfileAndSignature();
+
+            // Если fromAddr 'me', пробуем получить email напрямую из профиля
+            if (fromAddr === 'me') {
+                 const profileRes = await authorizedFetch('https://www.googleapis.com/gmail/v1/users/me/profile');
+                 if (!profileRes.ok) throw new Error('Auth OK, but profile fetch failed.');
+                 const profile = await profileRes.json();
+                 fromAddr = profile.emailAddress;
+            }
+
+            if (!fromAddr || fromAddr === 'me') throw new Error("Could not determine user's email address.");
+
+            sendResponse({ ok: true, email: fromAddr });
+        } catch (err) {
+            // getGmailProfileAndSignature выбросит ошибку, если silent auth не удался
+            sendResponse({ ok: false, error: err.message });
+        }
+    })();
+    return true;
+  }
+
+  if (msg.type === 'AUTH_DISCONNECT') {
+    (async () => {
+        try {
+            const authData = await getAccessToken(false);
+            await invalidateToken(authData.token, authData.source);
+        } catch (e) {
+            // Если токен не получен, мы скорее всего не авторизованы.
+            // На всякий случай чистим хранилище web-токена.
+            await chrome.storage.local.remove(['webAccessToken', 'webTokenExpiresAt']);
+        }
+        // Также очищаем кэш подписи, т.к. он привязан к пользователю.
+        await chrome.storage.local.remove(SIGNATURE_CACHE_KEY);
+        sendResponse({ ok: true });
+    })();
+    return true;
+  }
+
   if (msg.type === 'AUTH_CONNECT') {
     const isInteractive = msg.interactive !== false; // Default to true if not specified
     (async () => {
         try {
             await getAccessToken(isInteractive);
             if (isInteractive) {
-                await getGmailProfileAndSignature(); // Pre-warm cache on interactive connect
+                // При интерактивном подключении (особенно при смене аккаунта)
+                // очищаем старый кэш и создаем новый.
+                await chrome.storage.local.remove(SIGNATURE_CACHE_KEY);
+                await getGmailProfileAndSignature();
             }
             sendResponse({ ok: true });
         } catch (err) {

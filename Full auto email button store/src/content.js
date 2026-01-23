@@ -3,12 +3,32 @@
 const q = (r, s) => r?.querySelector(s) || null;
 const txt = (el) => el?.innerText?.trim().replace(/\s+/g, ' ') || '';
 
+function waitForElement(selector, timeout = 2000, parent = document) {
+    return new Promise((resolve) => {
+        const interval = 50;
+        let elapsed = 0;
+
+        const timer = setInterval(() => {
+            const element = q(parent, selector);
+            if (element) {
+                clearInterval(timer);
+                resolve(element);
+            }
+            elapsed += interval;
+            if (elapsed >= timeout) {
+                clearInterval(timer);
+                resolve(null);
+            }
+        }, interval);
+    });
+}
+
 console.log('DAT Power Tools: READY');
 
 // ---- 1. CONFIG ----
 const DEFAULTS = {
-  tmplSubject: 'Interested: {{origin}} → {{destination}} ({{pickupDate}} {{#if trailer}}| {{trailer}}{{/if}} {{#if referenceId}}| Ref {{referenceId}}{{/if}})',
-  tmplBody: `Hello,\n\nI'm interested in the load {{origin}} → {{destination}} on {{pickupDate}}.\n{{#if referenceId}}Reference: {{referenceId}}{{/if}}\nPlease share details.\n\n{{#if phone}}You can also call me at {{phone}}.{{/if}}\nThanks!`,
+  tmplSubject: '{{origin}} to {{destination}} for ({{pickupDate}}{{#if referenceId}} | Ref {{referenceId}}{{/if}})',
+  tmplBody: `Hello,\n\nCould you please share more information about this load?\nThanks!`,
   autoSendEnabled: false,
   blockAiEmails: true,
   staticButtons: false,
@@ -18,6 +38,7 @@ const DEFAULTS = {
   blockedEmails: [],
   buttonsEnabled: true,
   dragTabsEnabled: true,
+  disableRealTimeByDefault: false,
 };
 
 // SVG ICONS
@@ -51,6 +72,7 @@ let CONFIG = { ...DEFAULTS };
   AutoSendManager.init(st); // Init Auto-Send Logic
   // TabDragManager is initialized via the observer to ensure elements exist.
   
+  
   scanFullPage();
   startSmartObserver();
 })();
@@ -78,6 +100,110 @@ function updateGlobalStyle() {
     else document.body.classList.remove('dat-mode-always-visible');
 }
 
+// =========================================================================
+// ======================= REAL-TIME TOGGLE LOGIC ========================
+// =========================================================================
+async function handleRealTimeToggle() {
+    if (!CONFIG.disableRealTimeByDefault) return;
+
+    const activeTabBody = q(document, 'mat-tab-body.mat-tab-body-active');
+    if (!activeTabBody) return;
+
+    const menuTrigger = q(activeTabBody, '[data-test="search-options-button"]');
+    // If no trigger or already handled for this tab view, exit.
+    if (!menuTrigger || activeTabBody.dataset.datRealtimeHandled === 'true') {
+        return;
+    }
+
+    // Mark this tab as handled for this view. It will be reset on a new search.
+    activeTabBody.dataset.datRealtimeHandled = 'true';
+    console.log('DAT Power Tools: Running Real-time Toggle Check.');
+
+    // First, check if the menu is already open and the slider is visible
+    let slider = q(document, '.real-time-slider mat-slide-toggle');
+    if (slider) {
+        if (slider.classList.contains('mat-checked')) {
+            const inputElement = q(slider, 'input[type="checkbox"]');
+            if (inputElement) {
+                inputElement.checked = false;
+                inputElement.dispatchEvent(new Event('change', { bubbles: true }));
+                console.log('DAT Power Tools: Disabling "Real-time" toggle directly (menu was open).');
+            }
+        }
+        return; // Already visible, our job is done.
+    }
+
+    // If not visible, open the menu, hide it, and then perform the check.
+    menuTrigger.click();
+
+    const menuPanel = await waitForElement('.mat-menu-panel[role="menu"]', 500);
+    if (!menuPanel) {
+        console.log('DAT Power Tools: Menu panel did not appear. Aborting.');
+        if (q(document, '.cdk-overlay-backdrop')) menuTrigger.click();
+        return;
+    }
+
+    menuPanel.style.opacity = '0';
+    menuPanel.style.visibility = 'hidden';
+
+    slider = await waitForElement('.real-time-slider mat-slide-toggle', 500, menuPanel);
+
+    if (slider) {
+        if (slider.classList.contains('mat-checked')) {
+            const inputElement = q(slider, 'input[type="checkbox"]');
+            if (inputElement) {
+                inputElement.checked = false;
+                inputElement.dispatchEvent(new Event('change', { bubbles: true }));
+                console.log('DAT Power Tools: Disabling "Real-time" toggle directly.');
+            }
+        } else {
+            console.log('DAT Power Tools: "Real-time" toggle is already off. No action needed.');
+        }
+    } else {
+        console.log('DAT Power Tools: Slider not found inside menu.');
+    }
+}
+
+// =========================================================================
+// ======================= PROGRESS BAR WAITER ===========================
+// =========================================================================
+function waitForProgressBarToFinish(tabBody) {
+    const progressBar = q(tabBody, 'mat-progress-bar');
+    
+    // The delay to wait after the progress bar is gone. This gives the UI
+    // time to settle and for Angular to attach event listeners. Increased
+    // from 200/250ms to 750ms to address the race condition.
+    const SETTLE_DELAY_MS = 1000;
+
+    // If there's no progress bar or it's already hidden, the load is likely complete.
+    if (!progressBar || progressBar.style.display === 'none') {
+        console.log('DAT Power Tools: Progress bar not active. Running toggle check after delay.');
+        setTimeout(handleRealTimeToggle, SETTLE_DELAY_MS);
+        return;
+    }
+
+    console.log('DAT Power Tools: Progress bar detected. Waiting for it to finish.');
+    let disconnected = false;
+    const observer = new MutationObserver(() => {
+        if (progressBar.style.display === 'none') {
+            console.log('DAT Power Tools: Progress bar finished. Running toggle check after delay.');
+            observer.disconnect();
+            disconnected = true;
+            setTimeout(handleRealTimeToggle, SETTLE_DELAY_MS); 
+        }
+    });
+
+    observer.observe(progressBar, { attributes: true, attributeFilter: ['style'] });
+
+    // Fallback timeout in case the observer logic fails
+    setTimeout(() => {
+        if (!disconnected) {
+             observer.disconnect();
+             console.log('DAT Power Tools: Progress bar observer timed out. Forcing toggle check.');
+             handleRealTimeToggle();
+        }
+    }, 8000); // 8-second timeout
+}
 // =========================================================================
 // ========================= SIDEBAR MANAGER LOGIC =========================
 // =========================================================================
@@ -220,8 +346,6 @@ const AutoSendManager = {
         if (!row || row.dataset.datAutoSent === '1') return;
         row.dataset.datAutoSent = '1';
 
-        if (this.sentCount >= (parseInt(CONFIG.autoSendLimit) || 3)) { this._updateCounterHUD(); return; }
-
         const data = parseRowData(row);
         if (!data.email) return;
 
@@ -238,6 +362,13 @@ const AutoSendManager = {
         if (Date.now() - lastSentTime < this.THROTTLE_MS) return;
         if (this.sentCache[uniqueLoadKey] && (Date.now() - this.sentCache[uniqueLoadKey] < this.SENT_TTL)) return;
 
+        // CRITICAL SECTION: Check limit and reserve a spot synchronously.
+        if (this.sentCount >= (parseInt(CONFIG.autoSendLimit) || 3)) {
+            this._updateCounterHUD();
+            return;
+        }
+        this.sentCount++; // Reserve a spot
+
         this.activeProcessingKeys.add(uniqueLoadKey);
 
         const target = row;
@@ -251,8 +382,8 @@ const AutoSendManager = {
             const resp = await chrome.runtime.sendMessage({ type: 'GMAIL_SEND', to: data.email, subject, text: body, html });
             if (!resp || !resp.ok) throw new Error(resp?.error || 'Auth Error');
 
+            // SUCCESS: Persist the new count and update caches.
             showToast(`Auto-sent: ${data.email}`, true);
-            this.sentCount++;
             chrome.storage.local.set({ datAutoSentCount: this.sentCount });
 
             this.sentCache[uniqueLoadKey] = Date.now();
@@ -275,6 +406,7 @@ const AutoSendManager = {
             await new Promise(r => setTimeout(r, (CONFIG.autoSendDelaySec || 3) * 1000));
 
         } catch (e) {
+            this.sentCount--; // FAILURE: Roll back the reserved spot.
             console.error('Auto-send failed:', e);
             if (target) {
                 target.classList.add('dat-sent-error');
@@ -282,6 +414,7 @@ const AutoSendManager = {
             }
         } finally {
             this.activeProcessingKeys.delete(uniqueLoadKey);
+            this._updateCounterHUD(); // Always update the HUD
         }
     },
 
@@ -628,6 +761,11 @@ function injectButtons(container) {
   const emailLink = container.tagName === 'A' ? container : q(container, 'a[href^="mailto:"]');
   if (!emailLink) return;
 
+  // Per user request, do not inject buttons into the right-side company details panel.
+  if (emailLink.closest('.company-data-container')) {
+    return;
+  }
+
   const email = txt(emailLink).replace(/^mailto:/i, '').trim();
   if (!email) return;
 
@@ -698,6 +836,18 @@ function handleAddedNode(node) {
     }
     const newAutoRows = node.querySelectorAll('.row-container');
     newAutoRows.forEach(row => AutoSendManager.processRow(row));
+
+    // When new search results are loaded, the results header is re-added.
+    // This is our cue to reset the automation flag for the real-time toggle.
+    if (node.matches && (node.matches('dat-results-header') || q(node, 'dat-results-header'))) {
+        const activeTabBody = node.closest('mat-tab-body.mat-tab-body-active');
+        if (activeTabBody) {
+            // This is a new search, so we reset the flag for this tab.
+            delete activeTabBody.dataset.datRealtimeHandled;
+            console.log('DAT Power Tools: New search detected, waiting for results to load...');
+            waitForProgressBarToFinish(activeTabBody);
+        }
+    }
 }
 
 function startSmartObserver() {
@@ -725,6 +875,16 @@ function scanFullPage() {
     document.querySelectorAll('.contacts__email').forEach(injectButtons);
     document.querySelectorAll('dat-company a[href^="mailto:"]').forEach(link => injectButtons(link.parentNode));
     document.querySelectorAll('.row-container').forEach(row => AutoSendManager.processRow(row));
+
+    const activeTabBody = q(document, 'mat-tab-body.mat-tab-body-active');
+    if (activeTabBody) {
+        waitForProgressBarToFinish(activeTabBody);
+    } else {
+        setTimeout(() => {
+            const tabBody = q(document, 'mat-tab-body.mat-tab-body-active');
+            if (tabBody) waitForProgressBarToFinish(tabBody);
+        }, 500);
+    }
 }
 
 // ---- KEYBOARD NAVIGATION (TABS ONLY) ----
