@@ -119,49 +119,43 @@ async function handleRealTimeToggle() {
     activeTabBody.dataset.datRealtimeHandled = 'true';
     console.log('DAT Power Tools: Running Real-time Toggle Check.');
 
-    // First, check if the menu is already open and the slider is visible
-    let slider = q(document, '.real-time-slider mat-slide-toggle');
-    if (slider) {
-        if (slider.classList.contains('mat-checked')) {
-            const inputElement = q(slider, 'input[type="checkbox"]');
+    // Function to actually toggle the slider state and dispatch event
+    const performToggle = async (targetSlider, isMenuAlreadyOpen) => {
+        if (targetSlider.classList.contains('mat-checked')) {
+            const inputElement = q(targetSlider, 'input[type="checkbox"]');
             if (inputElement) {
                 inputElement.checked = false;
                 inputElement.dispatchEvent(new Event('change', { bubbles: true }));
-                console.log('DAT Power Tools: Disabling "Real-time" toggle directly (menu was open).');
-            }
-        }
-        return; // Already visible, our job is done.
-    }
-
-    // If not visible, open the menu, hide it, and then perform the check.
-    menuTrigger.click();
-
-    const menuPanel = await waitForElement('.mat-menu-panel[role="menu"]', 500);
-    if (!menuPanel) {
-        console.log('DAT Power Tools: Menu panel did not appear. Aborting.');
-        if (q(document, '.cdk-overlay-backdrop')) menuTrigger.click();
-        return;
-    }
-
-    menuPanel.style.opacity = '0';
-    menuPanel.style.visibility = 'hidden';
-
-    slider = await waitForElement('.real-time-slider mat-slide-toggle', 500, menuPanel);
-
-    if (slider) {
-        if (slider.classList.contains('mat-checked')) {
-            const inputElement = q(slider, 'input[type="checkbox"]');
-            if (inputElement) {
-                inputElement.checked = false;
-                inputElement.dispatchEvent(new Event('change', { bubbles: true }));
-                console.log('DAT Power Tools: Disabling "Real-time" toggle directly.');
+                console.log('DAT Power Tools: Disabling "Real-time" toggle.');
+                // A small delay to allow Angular to process the change and for visual feedback
+                await new Promise(r => setTimeout(r, 400));
             }
         } else {
             console.log('DAT Power Tools: "Real-time" toggle is already off. No action needed.');
+            menuTrigger.click();
         }
-    } else {
-        console.log('DAT Power Tools: Slider not found inside menu.');
+    };
+    
+
+    // First, check if the menu is already open and the slider is visible
+    let slider = q(document, '.real-time-slider mat-slide-toggle');
+    if (slider && slider.offsetParent !== null) { // offsetParent is a good check for visibility
+        await performToggle(slider, true);
     }
+
+    // If not visible, open the menu, perform the check, and then close it.
+    menuTrigger.click();
+
+    const menuPanel = await waitForElement('.mat-menu-panel[role="menu"]', 1000);
+    if (!menuPanel) {
+        console.log('DAT Power Tools: Menu panel did not appear. Aborting.');
+        // If menu didn't appear, try to close any potential backdrop that might have opened.
+        const backdrop = q(document, '.cdk-overlay-backdrop');
+        if (backdrop) backdrop.click();
+        return;
+    }
+
+    await performToggle(await waitForElement('.real-time-slider mat-slide-toggle', 500, menuPanel), false);
 }
 
 // =========================================================================
@@ -169,40 +163,53 @@ async function handleRealTimeToggle() {
 // =========================================================================
 function waitForProgressBarToFinish(tabBody) {
     const progressBar = q(tabBody, 'mat-progress-bar');
-    
-    // The delay to wait after the progress bar is gone. This gives the UI
-    // time to settle and for Angular to attach event listeners. Increased
-    // from 200/250ms to 750ms to address the race condition.
-    const SETTLE_DELAY_MS = 1000;
 
-    // If there's no progress bar or it's already hidden, the load is likely complete.
+    // This function is the final step, ensuring the UI is ready for interaction.
+    const runToggleCheckWhenReady = () => {
+        // We wait for the first result row to appear as the definitive sign
+        // that the data is loaded and rendered.
+        waitForElement('.row-container', 8000, tabBody).then(firstRow => {
+            if (firstRow) {
+                console.log('DAT Power Tools: First result row detected. Running toggle check.');
+                // A minimal delay can still help prevent ultra-fast race conditions with Angular's final updates.
+                setTimeout(handleRealTimeToggle, 100);
+            } else {
+                console.log('DAT Power Tools: Timed out waiting for result row. Forcing toggle check.');
+                handleRealTimeToggle(); // Run it anyway as a fallback.
+            }
+        });
+    };
+
+    // Case 1: No progress bar is visible. The content might be there already or loading without a bar.
     if (!progressBar || progressBar.style.display === 'none') {
-        console.log('DAT Power Tools: Progress bar not active. Running toggle check after delay.');
-        setTimeout(handleRealTimeToggle, SETTLE_DELAY_MS);
+        console.log('DAT Power Tools: Progress bar not active. Waiting for result rows.');
+        runToggleCheckWhenReady();
         return;
     }
 
+    // Case 2: Progress bar is active. We observe it until it disappears.
     console.log('DAT Power Tools: Progress bar detected. Waiting for it to finish.');
     let disconnected = false;
     const observer = new MutationObserver(() => {
         if (progressBar.style.display === 'none') {
-            console.log('DAT Power Tools: Progress bar finished. Running toggle check after delay.');
-            observer.disconnect();
+            if (disconnected) return; // Prevent multiple triggers
             disconnected = true;
-            setTimeout(handleRealTimeToggle, SETTLE_DELAY_MS); 
+            observer.disconnect();
+            console.log('DAT Power Tools: Progress bar finished. Now waiting for result rows.');
+            runToggleCheckWhenReady(); // The next step is to wait for the content.
         }
     });
 
     observer.observe(progressBar, { attributes: true, attributeFilter: ['style'] });
 
-    // Fallback timeout in case the observer logic fails
+    // Fallback timeout in case the observer gets stuck.
     setTimeout(() => {
         if (!disconnected) {
              observer.disconnect();
-             console.log('DAT Power Tools: Progress bar observer timed out. Forcing toggle check.');
-             handleRealTimeToggle();
+             console.log('DAT Power Tools: Progress bar observer timed out. Proceeding to wait for rows.');
+             runToggleCheckWhenReady();
         }
-    }, 8000); // 8-second timeout
+    }, 500); // 8-second timeout
 }
 // =========================================================================
 // ========================= SIDEBAR MANAGER LOGIC =========================
