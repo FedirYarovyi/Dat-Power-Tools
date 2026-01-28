@@ -1,6 +1,6 @@
 const DEFAULTS = {
-  tmplSubject: 'Interested: {{origin}} → {{destination}} ({{pickupDate}} {{#if trailer}}| {{trailer}}{{/if}} {{#if referenceId}}| Ref {{referenceId}}{{/if}})',
-  tmplBody: `Hello,\n\nI'm interested in the load {{origin}} → {{destination}} on {{pickupDate}}.\n{{#if referenceId}}Reference: {{referenceId}}{{/if}}\nPlease share details.\n\n{{#if phone}}You can also call me at {{phone}}.{{/if}}\nThanks!`,
+  tmplSubject: '{{origin}} to{{destination}} ({{pickupDate}}{{#if referenceId}} Ref{{referenceId}}{{/if}})',
+  tmplBody: `Hello,\n\nCould you please share more information about this load?`,
   autoSendEnabled: false,
   blockAiEmails: true,
   staticButtons: false,
