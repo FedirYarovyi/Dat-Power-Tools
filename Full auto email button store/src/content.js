@@ -109,15 +109,19 @@ async function handleRealTimeToggle() {
     const activeTabBody = q(document, 'mat-tab-body.mat-tab-body-active');
     if (!activeTabBody) return;
 
+    // If already handled for this tab view, exit.
+    if (activeTabBody.dataset.datRealtimeHandled === 'true') {
+        return;
+    }
+    
     const menuTrigger = q(activeTabBody, '[data-test="search-options-button"]');
-    // If no trigger or already handled for this tab view, exit.
-    if (!menuTrigger || activeTabBody.dataset.datRealtimeHandled === 'true') {
+    if (!menuTrigger) {
         return;
     }
 
     // Mark this tab as handled for this view. It will be reset on a new search.
     activeTabBody.dataset.datRealtimeHandled = 'true';
-    console.log('DAT Power Tools: Running Real-time Toggle Check.');
+    console.log('DAT Power Tools: A load row has appeared. Running Real-time Toggle Check.');
 
     // First, check if the menu is already open and the slider is visible
     let slider = q(document, '.real-time-slider mat-slide-toggle');
@@ -139,10 +143,12 @@ async function handleRealTimeToggle() {
     const menuPanel = await waitForElement('.mat-menu-panel[role="menu"]', 500);
     if (!menuPanel) {
         console.log('DAT Power Tools: Menu panel did not appear. Aborting.');
+        // Attempt to close the backdrop if it's stuck
         if (q(document, '.cdk-overlay-backdrop')) menuTrigger.click();
         return;
     }
 
+    // Hide the menu so the user doesn't see it flicker
     menuPanel.style.opacity = '0';
     menuPanel.style.visibility = 'hidden';
 
@@ -154,55 +160,22 @@ async function handleRealTimeToggle() {
             if (inputElement) {
                 inputElement.checked = false;
                 inputElement.dispatchEvent(new Event('change', { bubbles: true }));
-                console.log('DAT Power Tools: Disabling "Real-time" toggle directly.');
+                console.log('DAT Power Tools: Disabling "Real-time" toggle via hidden menu.');
             }
         } else {
-            console.log('DAT Power Tools: "Real-time" toggle is already off. No action needed.');
+            console.log('DAT Power Tools: "Real-time" toggle is already off.');
         }
     } else {
         console.log('DAT Power Tools: Slider not found inside menu.');
     }
-}
-
-// =========================================================================
-// ======================= PROGRESS BAR WAITER ===========================
-// =========================================================================
-function waitForProgressBarToFinish(tabBody) {
-    const progressBar = q(tabBody, 'mat-progress-bar');
     
-    // The delay to wait after the progress bar is gone. This gives the UI
-    // time to settle and for Angular to attach event listeners. Increased
-    // from 200/250ms to 750ms to address the race condition.
-    const SETTLE_DELAY_MS = 1000;
-
-    // If there's no progress bar or it's already hidden, the load is likely complete.
-    if (!progressBar || progressBar.style.display === 'none') {
-        console.log('DAT Power Tools: Progress bar not active. Running toggle check after delay.');
-        setTimeout(handleRealTimeToggle, SETTLE_DELAY_MS);
-        return;
+    // Close the menu/backdrop
+    if (q(document, '.cdk-overlay-backdrop')) {
+        menuTrigger.click();
     }
-
-    console.log('DAT Power Tools: Progress bar detected. Waiting for it to finish.');
-    let disconnected = false;
-    const observer = new MutationObserver(() => {
-        if (progressBar.style.display === 'none') {
-            console.log('DAT Power Tools: Progress bar finished. Running toggle check after delay.');
-            observer.disconnect();
-            disconnected = true;
-            setTimeout(handleRealTimeToggle, SETTLE_DELAY_MS); 
-        }
-    });
-
-    observer.observe(progressBar, { attributes: true, attributeFilter: ['style'] });
-
-    // Fallback timeout in case the observer logic fails
-    setTimeout(() => {
-        if (!disconnected) {
-             observer.disconnect();
-             console.log('DAT Power Tools: Progress bar observer timed out. Forcing toggle check.');
-             handleRealTimeToggle();
-        }
-    }, 8000); // 8-second timeout
+    // Restore visibility in case it's needed later, though it will be closed.
+    menuPanel.style.opacity = '';
+    menuPanel.style.visibility = '';
 }
 // =========================================================================
 // ========================= SIDEBAR MANAGER LOGIC =========================
@@ -823,6 +796,12 @@ document.addEventListener('click', (e) => {
 function handleAddedNode(node) {
     if (node.nodeType !== 1) return;
 
+    // If new rows are being added, run the real-time toggle check.
+    // It has an internal flag to ensure it only runs once per search view.
+    if (node.matches && (node.matches('.row-container') || q(node, '.row-container'))) {
+        handleRealTimeToggle();
+    }
+
     if (node.matches && (node.matches('.row-container') || node.matches('.contacts__email'))) {
         injectButtons(node);
     }
@@ -844,8 +823,7 @@ function handleAddedNode(node) {
         if (activeTabBody) {
             // This is a new search, so we reset the flag for this tab.
             delete activeTabBody.dataset.datRealtimeHandled;
-            console.log('DAT Power Tools: New search detected, waiting for results to load...');
-            waitForProgressBarToFinish(activeTabBody);
+            console.log('DAT Power Tools: New search detected, real-time toggle will be disabled when loads appear.');
         }
     }
 }
@@ -876,14 +854,9 @@ function scanFullPage() {
     document.querySelectorAll('dat-company a[href^="mailto:"]').forEach(link => injectButtons(link.parentNode));
     document.querySelectorAll('.row-container').forEach(row => AutoSendManager.processRow(row));
 
-    const activeTabBody = q(document, 'mat-tab-body.mat-tab-body-active');
-    if (activeTabBody) {
-        waitForProgressBarToFinish(activeTabBody);
-    } else {
-        setTimeout(() => {
-            const tabBody = q(document, 'mat-tab-body.mat-tab-body-active');
-            if (tabBody) waitForProgressBarToFinish(tabBody);
-        }, 500);
+    // If there's at least one row on initial load, run the toggle check.
+    if (q(document, '.row-container')) {
+        handleRealTimeToggle();
     }
 }
 
