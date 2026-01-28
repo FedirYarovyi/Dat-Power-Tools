@@ -123,24 +123,34 @@ async function handleRealTimeToggle() {
     activeTabBody.dataset.datRealtimeHandled = 'true';
     console.log('DAT Power Tools: A load row has appeared. Running Real-time Toggle Check.');
 
-    // First, check if the menu is already open and the slider is visible
-    let slider = q(document, '.real-time-slider mat-slide-toggle');
-    if (slider) {
-        if (slider.classList.contains('mat-checked')) {
-            const inputElement = q(slider, 'input[type="checkbox"]');
+    // Function to actually toggle the slider state and dispatch event
+    const performToggle = async (targetSlider, isMenuAlreadyOpen) => {
+        if (targetSlider.classList.contains('mat-checked')) {
+            const inputElement = q(targetSlider, 'input[type="checkbox"]');
             if (inputElement) {
                 inputElement.checked = false;
                 inputElement.dispatchEvent(new Event('change', { bubbles: true }));
-                console.log('DAT Power Tools: Disabling "Real-time" toggle directly (menu was open).');
+                console.log('DAT Power Tools: Disabling "Real-time" toggle.');
+                // A small delay to allow Angular to process the change and for visual feedback
+                await new Promise(r => setTimeout(r, 400));
             }
+        } else {
+            console.log('DAT Power Tools: "Real-time" toggle is already off. No action needed.');
+            menuTrigger.click();
         }
-        return; // Already visible, our job is done.
+    };
+    
+
+    // First, check if the menu is already open and the slider is visible
+    let slider = q(document, '.real-time-slider mat-slide-toggle');
+    if (slider && slider.offsetParent !== null) { // offsetParent is a good check for visibility
+        await performToggle(slider, true);
     }
 
-    // If not visible, open the menu, hide it, and then perform the check.
+    // If not visible, open the menu, perform the check, and then close it.
     menuTrigger.click();
 
-    const menuPanel = await waitForElement('.mat-menu-panel[role="menu"]', 500);
+    const menuPanel = await waitForElement('.mat-menu-panel[role="menu"]', 1000);
     if (!menuPanel) {
         console.log('DAT Power Tools: Menu panel did not appear. Aborting.');
         // Attempt to close the backdrop if it's stuck
