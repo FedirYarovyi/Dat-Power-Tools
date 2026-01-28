@@ -13,7 +13,7 @@
     "https://accounts.google.com/*"
   ],
   "oauth2": {
-    "client_id": "1056426121160-a7rj5g7tune1adgtm1m1h96tqaan7o13.apps.googleusercontent.com",
+    "client_id": "1056426121160-gs0ogioj5h3r0mjtj1l0h9gcp58v996s.apps.googleusercontent.com",
     "scopes": [
       "https://www.googleapis.com/auth/gmail.send",
       "https://www.googleapis.com/auth/gmail.settings.basic"
@@ -27,9 +27,24 @@
     {
       "matches": ["https://one.dat.com/*"],
       "css": ["src/styles.css"], 
-      "js": ["src/content.js"],
+      "js": ["src/loader.js"],
       "run_at": "document_idle",
       "all_frames": true
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "src/main.js",
+        "src/feature_config.js",
+        "src/utils.js",
+        "src/sidebar.js",
+        "src/tabDrag.js",
+        "src/autoSend.js",
+        "src/ui.js",
+        "src/config.js"
+      ],
+      "matches": ["https://one.dat.com/*"]
     }
   ],
   "action": {
